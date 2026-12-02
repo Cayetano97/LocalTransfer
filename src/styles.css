@@ -4,6 +4,7 @@
  * #787774 on white is 4.48:1 (fails AA) so we use #5F5E5B (6.48:1). */
 
 :root {
+  color-scheme: light;
   --bg: #fbfbfa;
   --surface: #ffffff;
   --surface-2: #f7f6f3;
@@ -34,6 +35,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg: #141412;
   --surface: #1c1c1a;
   --surface-2: #232320;
@@ -58,6 +60,7 @@
 
 @media (prefers-color-scheme: dark) {
   [data-theme="auto"] {
+    color-scheme: dark;
     --bg: #141412;
     --surface: #1c1c1a;
     --surface-2: #232320;
@@ -241,7 +244,7 @@ body {
 
 .layout {
   width: 100%;
-  max-width: 1024px;
+  max-width: 1440px;
   margin: 0 auto;
   padding: 0.6rem 0.75rem 1.5rem;
   display: flex;
@@ -472,6 +475,7 @@ summary:focus-visible,
   min-height: 44px;
   min-width: 44px;
   cursor: pointer;
+  touch-action: manipulation;
   transition: transform 160ms var(--ease-out), background-color 200ms ease, border-color 200ms ease, box-shadow 200ms var(--ease-out), color 200ms ease;
 }
 
@@ -556,6 +560,7 @@ summary:focus-visible,
   flex: none;
   max-height: 38vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   min-height: 0;
 }
 
@@ -572,6 +577,7 @@ summary:focus-visible,
 .file-queue:not(:empty) {
   max-height: 32vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding-right: 2px;
 }
 
@@ -640,7 +646,7 @@ body[data-panel="files"] #peersCard {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  flex: 0 0 auto;
+  flex: 1;
   min-height: 0;
 }
 
@@ -666,6 +672,30 @@ body[data-panel="files"] #peersCard {
   display: block;
 }
 
+/* The invite URL stays visible and selectable; one click selects it all. */
+.invite-link {
+  flex: 1 1 14rem;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.55rem 0.7rem;
+  font: inherit;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  text-overflow: ellipsis;
+  user-select: all;
+  cursor: text;
+  touch-action: manipulation;
+  transition: border-color 160ms var(--ease-out), background-color 160ms ease;
+}
+
+.invite-link:hover {
+  border-color: var(--text);
+}
+
 @media (min-width: 768px) {
   .panel-tabs {
     display: none;
@@ -673,15 +703,32 @@ body[data-panel="files"] #peersCard {
 
   body[data-panel="peers"] #filesCard,
   body[data-panel="files"] #peersCard {
-    display: block;
+    display: flex;
   }
 
   #filesCard[hidden] {
-    display: block;
+    display: flex;
   }
 
   .grid {
-    grid-template-columns: minmax(260px, 340px) 1fr;
+    grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+    flex: 1;
+    min-height: 0;
+    align-items: stretch;
+  }
+
+  /* Peers stays compact; Files fills the column and the drop zone grows. */
+  #peersCard {
+    height: fit-content;
+  }
+
+  .grid .card {
+    height: auto;
+  }
+
+  .grid .card > .dropzone {
+    flex: 1 1 auto;
+    min-height: 14rem;
   }
 }
 
@@ -725,13 +772,21 @@ body[data-panel="files"] #peersCard {
 
 .peer {
   display: flex;
-  align-items: center;
-  gap: 0.6rem;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.35rem;
   padding: 0.6rem 0.7rem;
   min-height: 44px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
+}
+
+.peer-top {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
 }
 
 .peer .dot {
@@ -747,24 +802,24 @@ body[data-panel="files"] #peersCard {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  flex: 1;
+  min-width: 0;
 }
 
+/* Full ID on its own line, selectable and never cut with an ellipsis. */
 .peer .id {
-  margin-left: auto;
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   color: var(--muted);
   font-family: var(--font-mono);
-  flex: none;
+  overflow-wrap: anywhere;
+  user-select: all;
+  cursor: text;
 }
 
 /* Self row: inline rename affordance (44px target), id hugs the button. */
 .peer.self {
   padding-top: 0.35rem;
   padding-bottom: 0.35rem;
-}
-
-.peer.self .id {
-  margin-left: 0.35rem;
 }
 
 .peer .peer-rename {
@@ -793,14 +848,34 @@ body[data-panel="files"] #peersCard {
 }
 
 .dropzone {
-  border: 1.5px dashed var(--control-border);
+  border: 2px dashed var(--control-border);
   border-radius: var(--radius);
-  padding: 0.85rem 0.75rem;
+  padding: 1.4rem 1rem;
+  min-height: 8.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
   text-align: center;
   cursor: pointer;
   margin: 0.3rem 0 0.45rem;
   background: var(--surface);
+  touch-action: manipulation;
   transition: border-color 200ms var(--ease-out), background-color 200ms ease, transform 200ms var(--ease-out), box-shadow 200ms var(--ease-out);
+}
+
+.dropzone .drop-icon {
+  color: var(--primary);
+  opacity: 0.85;
+  flex: none;
+  transition: transform 200ms var(--ease-out);
+}
+
+/* A file dragged anywhere on the page highlights the single drop target. */
+body.dragging-files .dropzone {
+  border-color: var(--primary);
+  background: var(--accent-soft);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -817,6 +892,10 @@ body[data-panel="files"] #peersCard {
   background: var(--accent-soft);
   transform: scale(1.01);
   box-shadow: var(--shadow-lift);
+}
+
+.dropzone.over .drop-icon {
+  transform: translateY(-2px);
 }
 
 .dropzone p {
@@ -882,7 +961,7 @@ body[data-panel="files"] #peersCard {
 .file-item .actions .btn {
   padding: 0.35rem 0.75rem;
   font-size: 0.8rem;
-  min-height: 36px;
+  min-height: 44px;
 }
 
 .file-item a {
@@ -974,6 +1053,10 @@ body[data-panel="files"] #peersCard {
     display: none;
   }
 
+  .invite-link {
+    flex: 1 1 100%;
+  }
+
   #copyLinkBtn {
     flex: 1;
   }
@@ -999,8 +1082,9 @@ body[data-panel="files"] #peersCard {
     display: none;
   }
 
-  .dropzone {
-    padding: 0.65rem 0.6rem;
+  .grid .card > .dropzone {
+    padding: 0.85rem 0.7rem;
+    min-height: 6.5rem;
   }
 
   /* Keep #dropNote visible: recover the space with tighter spacing. */

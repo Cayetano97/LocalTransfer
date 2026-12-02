@@ -1,6 +1,6 @@
 import './styles.css';
 import QRCode from 'qrcode';
-import {getRelaySockets, joinRoom, selfId} from 'trystero';
+import {getRelaySockets, joinRoom} from 'trystero';
 import {getLang, setLang, t, type Lang} from './i18n';
 import {
   AUTO_ACCEPT_BYTES,
@@ -30,11 +30,15 @@ export function $(selector: string): HTMLElement {
   return el as HTMLElement;
 }
 
+let lastToast = '';
+
 export function toast(message: string): void {
   const box = $('#toasts');
   const el = document.createElement('div');
   el.className = 'toast';
-  el.textContent = message;
+  // A trailing no-break space makes repeated messages distinct to screen readers.
+  el.textContent = message === lastToast ? `${message} ` : message;
+  lastToast = message;
   box.appendChild(el);
   window.setTimeout(() => el.remove(), 3600);
 }
@@ -50,10 +54,6 @@ export function formatBytes(bytes: number): string {
     unit += 1;
   }
   return `${value.toFixed(value >= 100 ? 0 : 1)} ${units[unit]}`;
-}
-
-export function shortId(id: string): string {
-  return id.length > 8 ? `${id.slice(0, 6)}…` : id;
 }
 
 // --- theme: prefers-color-scheme default, localStorage persist --------------
@@ -131,11 +131,31 @@ async function renderQr(room: string): Promise<void> {
   }
 }
 
+/** Last-resort copy for plain-HTTP LAN sessions (no async Clipboard API). */
+function legacyCopy(text: string): boolean {
+  const previousFocus = document.activeElement as HTMLElement | null;
+  const field = Object.assign(document.createElement('textarea'), {value: text});
+  field.setAttribute('readonly', '');
+  field.style.cssText = 'position:fixed;top:0;opacity:0';
+  document.body.append(field);
+  field.select();
+  try {
+    return document.execCommand('copy');
+  } catch {
+    return false;
+  } finally {
+    field.remove();
+    previousFocus?.focus({preventScroll: true});
+  }
+}
+
 // --- presence (T2): room join, names, peer list ------------------------------
 
 let room: TrysteroRoom | null = null;
 let currentRoom = '';
-let sendName: ((name: string, options?: {target?: string | string[] | null}) => Promise<void>) | null = null;
+// Our own peer ID from `room.getSelf()` (trystero 0.27 removed the `selfId` export).
+let selfPeerId = '';
+let sendName: ((name: string, options?: {target?: string | string[] | null}) => Promise<unknown>) | null = null;
 const peerNames = new Map<string, string>();
 
 // Relay socket health via trystero's public `getRelaySockets()` (URL → WebSocket).
@@ -176,12 +196,12 @@ export function getCurrentRoom(): string {
 }
 
 export function peerDisplayName(peerId: string): string {
-  return peerNames.get(peerId) ?? t('peerFallback', {id: shortId(peerId)});
+  return peerNames.get(peerId) ?? t('peerFallback');
 }
 
 function ownNick(): string {
   const value = ($('#nickInput') as HTMLInputElement).value.trim().slice(0, 24);
-  return value || `guest-${shortId(selfId)}`;
+  return value || t('selfFallback');
 }
 
 /** Commit an inline self-rename: persist, update nickInput, broadcast `name`. */
@@ -199,14 +219,14 @@ function commitSelfRename(raw: string): void {
 }
 
 /** Replace the self row's name span with an inline input (Enter/blur commit). */
-function beginSelfRename(row: HTMLLIElement, nameEl: HTMLElement): void {
+function beginSelfRename(nameEl: HTMLElement): void {
   const input = document.createElement('input');
   input.type = 'text';
   input.className = 'peer-rename-input';
   input.maxLength = 24;
   input.value = ownNick();
   input.setAttribute('aria-label', t('renameNick'));
-  row.replaceChild(input, nameEl);
+  nameEl.replaceWith(input);
   input.focus();
   input.select();
 
@@ -253,6 +273,8 @@ function renderPeers(): void {
 
   const selfItem = document.createElement('li');
   selfItem.className = 'peer self';
+  const selfTop = document.createElement('span');
+  selfTop.className = 'peer-top';
   const dot = document.createElement('span');
   dot.className = 'dot';
   dot.setAttribute('aria-hidden', 'true');
@@ -264,16 +286,20 @@ function renderPeers(): void {
   renameBtn.className = 'btn btn-ghost peer-rename';
   renameBtn.textContent = t('rename');
   renameBtn.setAttribute('aria-label', t('renameNick'));
-  renameBtn.addEventListener('click', () => beginSelfRename(selfItem, name));
+  renameBtn.addEventListener('click', () => beginSelfRename(name));
   const id = document.createElement('span');
   id.className = 'id';
-  id.textContent = shortId(selfId);
-  selfItem.append(dot, name, renameBtn, id);
+  // Full peer ID on its own line, never shortened for display.
+  id.textContent = selfPeerId;
+  selfTop.append(dot, name, renameBtn);
+  selfItem.append(selfTop, id);
   list.appendChild(selfItem);
 
   for (const peerId of peerNames.keys()) {
     const item = document.createElement('li');
     item.className = 'peer';
+    const top = document.createElement('span');
+    top.className = 'peer-top';
     const peerDot = document.createElement('span');
     peerDot.className = 'dot';
     peerDot.setAttribute('aria-hidden', 'true');
@@ -282,8 +308,9 @@ function renderPeers(): void {
     peerName.textContent = peerDisplayName(peerId);
     const peerIdEl = document.createElement('span');
     peerIdEl.className = 'id';
-    peerIdEl.textContent = shortId(peerId);
-    item.append(peerDot, peerName, peerIdEl);
+    peerIdEl.textContent = peerId;
+    top.append(peerDot, peerName);
+    item.append(top, peerIdEl);
     list.appendChild(item);
   }
 
@@ -325,6 +352,7 @@ function setJoinedUI(joined: boolean): void {
   const badge = $('#roomBadge');
   badge.classList.toggle('hidden', !joined);
   if (joined) badge.textContent = t('roomBadge', {room: currentRoom});
+  ($('#inviteLink') as HTMLInputElement).value = joined ? inviteLink(currentRoom) : '';
 }
 
 export async function joinRoomByCode(code: string): Promise<void> {
@@ -337,32 +365,39 @@ export async function joinRoomByCode(code: string): Promise<void> {
 
   currentRoom = roomCode;
   room = joinRoom({appId: APP_ID}, roomCode);
+  // trystero 0.27 removed the `selfId` export; identity comes from the room.
+  selfPeerId = (await room.getSelf()).peerId;
   peerNames.clear();
   for (const peerId of Object.keys(room.getPeers())) peerNames.set(peerId, peerDisplayName(peerId));
 
   const nameAction = room.makeAction<string>('name');
   sendName = (name, options) => nameAction.send(name, options);
-  nameAction.onMessage = (name, {peerId}) => {
+  nameAction.onMessage((name, {peerId}) => {
     peerNames.set(peerId, name.trim().slice(0, 24) || peerDisplayName(peerId));
     renderPeers();
-  };
+  });
 
   setupFileChannel(room);
 
-  room.onPeerJoin = (peerId) => {
+  // `replay: true` also covers peers that joined between `getPeers()` above and
+  // this subscription, so nobody is missed; the `isNew` guard keeps the toast
+  // and self-introduction from firing twice for already-seeded peers.
+  room.onPeerJoin(({peerId}) => {
+    const isNew = !peerNames.has(peerId);
     peerNames.set(peerId, peerDisplayName(peerId));
     renderPeers();
+    if (!isNew) return;
     toast(t('peerJoined', {peer: peerDisplayName(peerId)}));
     // Introduce ourselves to the newcomer and refresh everyone.
     void sendName?.(ownNick(), {target: peerId});
-  };
-  room.onPeerLeave = (peerId) => {
+  }, {replay: true});
+  room.onPeerLeave(({peerId}) => {
     const label = peerDisplayName(peerId);
     peerNames.delete(peerId);
     onPeerLeft(peerId);
     renderPeers();
     toast(t('peerLeft', {peer: label}));
-  };
+  });
 
   if (window.location.hash !== `#room=${encodeURIComponent(roomCode)}`) {
     window.location.hash = `room=${encodeURIComponent(roomCode)}`;
@@ -391,6 +426,7 @@ export async function leaveRoom(silent = false): Promise<void> {
     fileCtl = null;
   }
   peerNames.clear();
+  selfPeerId = '';
   currentRoom = '';
   if (!silent) {
     setJoinedUI(false);
@@ -477,17 +513,29 @@ function initJoinPanel(): void {
 
   $('#leaveBtn').addEventListener('click', () => void leaveRoom());
 
+  // One click selects the whole URL so it can be copied without dragging.
+  const inviteField = $('#inviteLink') as HTMLInputElement;
+  inviteField.addEventListener('click', () => inviteField.select());
+
   $('#copyLinkBtn').addEventListener('click', async (event) => {
+    // currentTarget is null once an async handler yields — capture it first.
+    const btn = event.currentTarget as HTMLButtonElement;
     const target = currentRoom;
     if (!target) {
       toast(t('needRoom'));
       return;
     }
+    const text = inviteField.value || inviteLink(target);
     try {
-      await navigator.clipboard.writeText(inviteLink(target));
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        // Plain-HTTP LAN sessions have no async Clipboard API; use the
+        // synchronous fallback while we are still inside the click handler.
+        if (!legacyCopy(text)) throw new Error('Clipboard unavailable');
+      }
       toast(t('inviteCopied'));
       // Success pop: green edge + press-settle. Class removed so it never sticks.
-      const btn = event.currentTarget as HTMLButtonElement;
       btn.classList.add('is-success');
       if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         btn.animate(
@@ -533,6 +581,7 @@ function applyI18n(): void {
   updateEntryModeCopy();
   $('#leaveBtn').textContent = t('leave');
   $('#copyLinkBtn').textContent = t('copyInvite');
+  $('#inviteLink').setAttribute('aria-label', t('inviteLinkLabel'));
   ($('#qrCanvas') as HTMLCanvasElement).setAttribute('aria-label', t('qrLabel'));
   $('#peersLabel').textContent = t('peers');
   // Pre-JS placeholder: removed from the DOM by the first renderPeers().
@@ -1258,12 +1307,12 @@ function setupFileChannel(room: TrysteroRoom): void {
   fileChunks = chunks as unknown as FileChunkAction;
   fileCtl = ctl as unknown as FileCtlAction;
 
-  chunks.onMessage = (data, {peerId, metadata}) => {
+  chunks.onMessage((data, {peerId, metadata}) => {
     void handleChunk(data, peerId, metadata);
-  };
-  ctl.onMessage = (msg, {peerId}) => {
+  });
+  ctl.onMessage((msg, {peerId}) => {
     void handleCtl(msg, peerId);
-  };
+  });
 }
 
 /** A peer left: fail its outgoing targets and suspend incoming transfers. */
@@ -1754,21 +1803,41 @@ function initFiles(): void {
     fileInput.value = '';
   });
 
-  for (const type of ['dragenter', 'dragover'] as const) {
-    dropZone.addEventListener(type, (event) => {
-      event.preventDefault();
-      dropZone.classList.add('over');
-    });
-  }
-  for (const type of ['dragleave', 'drop'] as const) {
-    dropZone.addEventListener(type, (event) => {
-      event.preventDefault();
-      dropZone.classList.remove('over');
-    });
-  }
-  dropZone.addEventListener('drop', (event) => {
+  const hasFiles = (event: DragEvent): boolean =>
+    Boolean(event.dataTransfer?.types.includes('Files'));
+  const resetDrag = (): void => {
+    dropZone.classList.remove('over');
+    document.body.classList.remove('dragging-files');
+  };
+
+  // The whole window is a drop target. Without this guard, dropping a file
+  // outside the zone makes the browser navigate away and lose the room.
+  document.addEventListener('dragenter', (event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    document.body.classList.add('dragging-files');
+    // On the single-panel mobile view, reveal the drop target while dragging.
+    if (!window.matchMedia('(min-width: 768px)').matches && document.body.dataset.panel !== 'files') {
+      setPanel('files');
+    }
+  });
+  document.addEventListener('dragover', (event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    document.body.classList.add('dragging-files');
+    dropZone.classList.toggle('over', dropZone.contains(event.target as Node));
+  });
+  document.addEventListener('dragleave', (event) => {
+    if (hasFiles(event) && !event.relatedTarget) resetDrag();
+  });
+  document.addEventListener('drop', (event) => {
+    resetDrag();
+    if (!hasFiles(event)) return;
+    event.preventDefault();
     if (event.dataTransfer?.files.length) void sendFiles(event.dataTransfer.files);
   });
+  window.addEventListener('blur', resetDrag);
 }
 
 // --- boot: runs last so every const above is initialized ----------------------

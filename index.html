@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="text-scale" content="scale" />
     <meta name="description" content="LocalTransfer — share files peer-to-peer over your local network. No uploads, no server storage." />
     <meta name="theme-color" content="#FBFBFA" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#141412" media="(prefers-color-scheme: dark)" />
@@ -76,6 +77,7 @@
 
       <section id="workspace" class="workspace hidden" aria-label="Room">
         <div class="room-actions">
+          <input id="inviteLink" class="invite-link" type="text" readonly spellcheck="false" autocomplete="off" aria-label="Invite link" />
           <button id="copyLinkBtn" class="btn btn-secondary" type="button">Copy invite link</button>
           <figure class="qr-fig">
             <canvas id="qrCanvas" width="64" height="64" role="img" aria-label="Invite QR code"></canvas>
@@ -99,6 +101,10 @@
           <section id="filesCard" class="card" role="tabpanel" aria-labelledby="filesTitle" tabindex="0" hidden>
             <h2 id="filesTitle">Files</h2>
             <div id="dropZone" class="dropzone" tabindex="0" role="button" aria-label="Choose files or drag and drop them here" aria-describedby="dropNote">
+              <svg class="drop-icon" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <path d="M12 16V4m0 0L8 8m4-4 4 4" />
+                <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+              </svg>
               <p id="dropLine"><strong id="dropStrong">Drop files here</strong> <span id="dropOr">or</span> <span id="dropChoose" class="link">choose from your device</span></p>
               <p id="dropNote" class="muted small">Files are sent directly to peers — nothing is uploaded anywhere.</p>
               <input id="fileInput" type="file" multiple hidden tabindex="-1" />

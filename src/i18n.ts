@@ -44,7 +44,8 @@ const en: Dict = {
   dropStrong: 'Drop files here',
   dropOr: 'or',
   dropChoose: 'choose from your device',
-  dropHint: 'Choose files, or drag and drop them anywhere in this window',
+  // Must contain the visible dropzone text (WCAG 2.5.3 label in name).
+  dropHint: 'Drop files here or choose from your device',
   dropNote: 'Files are sent directly to peers — nothing is uploaded anywhere.',
   sendTo: 'Send to',
   everyone: 'Everyone in the room',
@@ -139,7 +140,7 @@ const es: Dict = {
   dropStrong: 'Suelta archivos aquí',
   dropOr: 'o',
   dropChoose: 'elige desde tu dispositivo',
-  dropHint: 'Elige archivos o arrástralos a cualquier parte de esta ventana',
+  dropHint: 'Suelta archivos aquí o elige desde tu dispositivo',
   dropNote: 'Los archivos se envían directamente a los participantes — nada se sube a ningún servidor.',
   sendTo: 'Enviar a',
   everyone: 'Todos en la sala',

@@ -535,7 +535,9 @@ summary:focus-visible,
 
 .grid {
   display: grid;
-  grid-template-columns: 1fr;
+  /* minmax(0, …) lets long peer names/file names shrink instead of forcing
+   * the whole column wider than a 320px viewport (200% zoom reflow). */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
   flex: 0 0 auto;
   align-items: start;
@@ -544,6 +546,7 @@ summary:focus-visible,
 
 .grid .card {
   height: fit-content;
+  min-width: 0;
   overflow: visible;
   display: flex;
   flex-direction: column;
@@ -742,24 +745,26 @@ body[data-panel="files"] #peersCard {
   gap: 0.5rem;
 }
 
-/* Staggered entry: decorative cascade, 40ms steps, never blocks interaction. */
+/* Staggered entry: decorative cascade, 40ms steps, never blocks interaction.
+ * Only rows created live get .is-new — restored history must not fire 50
+ * simultaneous animations on boot. */
 .peer-list .peer,
-.file-queue .file-item {
+.file-queue .file-item.is-new {
   animation: rise-in 260ms var(--ease-out) backwards;
 }
 
 .peer-list .peer:nth-child(2),
-.file-queue .file-item:nth-child(2) {
+.file-queue .file-item.is-new:nth-child(2) {
   animation-delay: 40ms;
 }
 
 .peer-list .peer:nth-child(3),
-.file-queue .file-item:nth-child(3) {
+.file-queue .file-item.is-new:nth-child(3) {
   animation-delay: 80ms;
 }
 
 .peer-list .peer:nth-child(n + 4),
-.file-queue .file-item:nth-child(n + 4) {
+.file-queue .file-item.is-new:nth-child(n + 4) {
   animation-delay: 120ms;
 }
 
@@ -771,6 +776,9 @@ body[data-panel="files"] #peersCard {
 }
 
 .peer {
+  /* Never shrink: with many peers the capped, scrolling list would otherwise
+   * squeeze each row to min-height and let the ID overflow the card. */
+  flex: none;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -918,6 +926,8 @@ body.dragging-files .dropzone {
 }
 
 .file-item {
+  /* Same as .peer: the capped queue scrolls, it must not squash rows. */
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
@@ -926,6 +936,11 @@ body.dragging-files .dropzone {
   border-radius: 8px;
   font-size: 0.88rem;
   background: var(--surface);
+  /* The history list scrolls at 32vh; up to 50 rows stay in the DOM. Skip
+   * layout/paint for the ones outside the viewport. 'auto' remembers the real
+   * height after the first render, so the scrollbar never jumps. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 88px;
 }
 
 .file-item .row {
@@ -1032,10 +1047,10 @@ body.dragging-files .dropzone {
 }
 
 @media (max-width: 480px) {
+  /* Phone width belongs to the room identity: the logo alone carries the
+   * brand, so the badge has room for the real code/name instead of "#U…". */
   .brand-name {
-    max-width: 32vw;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    display: none;
   }
 
   .card {
@@ -1043,7 +1058,7 @@ body.dragging-files .dropzone {
   }
 
   .room-badge {
-    max-width: 30vw;
+    max-width: 46vw;
   }
 }
 

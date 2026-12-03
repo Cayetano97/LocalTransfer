@@ -9,7 +9,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "lan": "node scripts/lan-cert.mjs && vite --host"
+    "lan": "node scripts/lan-cert.mjs && npm run build && vite preview --host"
   },
   "dependencies": {
     "qrcode": "^1.5.4",

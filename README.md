@@ -28,25 +28,7 @@ Open a room on one device, share the link or QR, and drop files. Everyone in the
 - **Flexible targets** — send to everyone or to a single peer
 - **Invite QR** — join from your phone on the same Wi-Fi in one scan
 
-## Quick start
 
-Requires [Node.js](https://nodejs.org) 20+.
-
-```sh
-npm install
-npm run lan
-```
-
-Open the printed `https://192.168.x.x:5173/` URL on both devices and accept the self-signed certificate warning once per device. Then join the same room.
-
-| Command | Purpose |
-| --- | --- |
-| `npm run dev -- --host` | Dev server (plain HTTP; fine for small files) |
-| `npm run lan` | Dev server over HTTPS for the LAN (recommended) |
-| `npm run build` | Type-check and build to `dist/` |
-| `npm run preview -- --host` | Serve the production build |
-
-> **Why HTTPS?** Browsers only expose disk APIs (OPFS, File System Access, Wake Lock) in a secure context. On plain HTTP, incoming files above 256 MB are refused with a hint to switch to `npm run lan`.
 
 ## Usage
 

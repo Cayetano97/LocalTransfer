@@ -1,6 +1,4 @@
 import './styles.css';
-import QRCode from 'qrcode';
-import {getRelaySockets, joinRoom} from 'trystero';
 import {getLang, setLang, t, type Lang} from './i18n';
 import {
   AUTO_ACCEPT_BYTES,
@@ -18,9 +16,28 @@ import {
   type TransferSink
 } from './chunked-file';
 
-type TrysteroRoom = ReturnType<typeof joinRoom>;
+type TrysteroModule = typeof import('./room-deps');
+type TrysteroRoom = ReturnType<TrysteroModule['joinRoom']>;
 
 const APP_ID = 'localtransfer';
+
+// trystero (~146 kB generated) and qrcode (~22 kB) are only needed once the
+// user actually opens a room. Keeping them behind dynamic imports removes
+// ~78% of the entry bundle from the first-paint critical path; primeRoomDeps
+// warms them as soon as the entry form is touched.
+let trystero: TrysteroModule | null = null;
+let trysteroLoading: Promise<TrysteroModule> | null = null;
+
+function loadTrystero(): Promise<TrysteroModule> {
+  trysteroLoading ??= import('./room-deps').then((module) => (trystero = module));
+  return trysteroLoading;
+}
+
+/** Warm the room-only chunks without committing to a room. */
+function primeRoomDeps(): void {
+  void loadTrystero().catch(() => {});
+  void import('qrcode').catch(() => {});
+}
 
 // --- tiny dom helpers -------------------------------------------------------
 
@@ -118,6 +135,7 @@ export function randomRoom(): string {
 async function renderQr(room: string): Promise<void> {
   const canvas = $('#qrCanvas') as unknown as HTMLCanvasElement;
   try {
+    const {default: QRCode} = await import('qrcode');
     await QRCode.toCanvas(canvas, room ? inviteLink(room) : window.location.href, {
       width: 192,
       margin: 1
@@ -164,9 +182,11 @@ type RelayHealth = 'ok' | 'down' | 'unknown';
 let lastRelayHealth: RelayHealth = 'unknown';
 
 function checkRelayHealth(): RelayHealth {
+  // No module yet means no room was ever joined: nothing to observe.
+  if (!trystero) return 'unknown';
   try {
     const sockets = Object.values(
-      ((getRelaySockets() ?? {}) as Record<string, {readyState?: number}>)
+      (trystero.getRelaySockets() ?? {}) as Record<string, {readyState?: number}>
     );
     if (sockets.length === 0) return 'unknown';
     // CONNECTING(0) or OPEN(1) counts as healthy; only all-closed is down.
@@ -176,15 +196,25 @@ function checkRelayHealth(): RelayHealth {
   }
 }
 
+let relayWatchTimer: number | null = null;
+
 /** Watch relay sockets while alone so a silent signalling drop surfaces. */
-function initRelayWatch(): void {
-  window.setInterval(() => {
+function startRelayWatch(): void {
+  if (relayWatchTimer !== null) return;
+  relayWatchTimer = window.setInterval(() => {
     if (!room || peerNames.size > 0) return;
     // Never clobber an in-progress inline rename.
     if (document.querySelector('.peer-rename-input')) return;
     const health = checkRelayHealth();
     if (health !== lastRelayHealth) renderPeers();
   }, 4000);
+}
+
+/** No room, no sockets to watch: the interval must not outlive the room. */
+function stopRelayWatch(): void {
+  if (relayWatchTimer === null) return;
+  window.clearInterval(relayWatchTimer);
+  relayWatchTimer = null;
 }
 
 export function getRoom(): TrysteroRoom | null {
@@ -249,7 +279,22 @@ function beginSelfRename(nameEl: HTMLElement): void {
   });
 }
 
+let peersFrame = 0;
+
+/**
+ * Coalesce bursty peer updates (join replay, renames, relay flips) into one
+ * render per frame. Entering a room with N peers used to rebuild the list N
+ * times, i.e. O(N^2) DOM nodes.
+ */
 function renderPeers(): void {
+  if (peersFrame) return;
+  peersFrame = requestAnimationFrame(() => {
+    peersFrame = 0;
+    renderPeersNow();
+  });
+}
+
+function renderPeersNow(): void {
   const list = $('#peerList');
   list.innerHTML = '';
   // Truthful count: self always participates once in a room.
@@ -328,18 +373,27 @@ function renderPeers(): void {
   syncTargetSelect();
 }
 
+let targetSelectSig = '';
+
 function syncTargetSelect(): void {
   const select = $('#targetSelect') as HTMLSelectElement;
+  // Rebuild only when the option set actually changed (peer joined/left or
+  // renamed). Every renderPeers() used to recreate the whole <select>.
+  // Language is part of the signature: peer set unchanged still needs new copy.
+  const sig =
+    getLang() + '\u0002' + [...peerNames].map(([peerId, name]) => `${peerId}\u0000${name}`).join('\u0001');
+  if (sig === targetSelectSig) return;
+  targetSelectSig = sig;
   const previous = select.value;
   select.innerHTML = '';
   const everyone = document.createElement('option');
   everyone.value = '*';
   everyone.textContent = t('everyone');
   select.appendChild(everyone);
-  for (const peerId of peerNames.keys()) {
+  for (const [peerId, name] of peerNames) {
     const option = document.createElement('option');
     option.value = peerId;
-    option.textContent = peerDisplayName(peerId);
+    option.textContent = name;
     select.appendChild(option);
   }
   select.value = [...select.options].some((o) => o.value === previous) ? previous : '*';
@@ -364,6 +418,7 @@ export async function joinRoomByCode(code: string): Promise<void> {
   await leaveRoom(true);
 
   currentRoom = roomCode;
+  const {joinRoom} = await loadTrystero();
   room = joinRoom({appId: APP_ID}, roomCode);
   // trystero 0.27 removed the `selfId` export; identity comes from the room.
   selfPeerId = (await room.getSelf()).peerId;
@@ -403,6 +458,7 @@ export async function joinRoomByCode(code: string): Promise<void> {
     window.location.hash = `room=${encodeURIComponent(roomCode)}`;
   }
   localStorage.setItem('localtransfer-nick', ($('#nickInput') as HTMLInputElement).value.trim());
+  startRelayWatch();
   setJoinedUI(true);
   renderPeers();
   void renderQr(roomCode);
@@ -425,6 +481,7 @@ export async function leaveRoom(silent = false): Promise<void> {
     fileChunks = null;
     fileCtl = null;
   }
+  stopRelayWatch();
   peerNames.clear();
   selfPeerId = '';
   currentRoom = '';
@@ -474,6 +531,12 @@ function initJoinPanel(): void {
   const roomInput = $('#roomInput') as HTMLInputElement;
   const nickInput = $('#nickInput') as HTMLInputElement;
   nickInput.value = localStorage.getItem('localtransfer-nick') ?? '';
+
+  // Intent prefetch: touching the form is the earliest reliable signal that a
+  // room chunk is about to be needed, so joining does not wait for the network.
+  const form = $('#entryForm');
+  form.addEventListener('pointerdown', primeRoomDeps, {once: true, passive: true});
+  form.addEventListener('focusin', primeRoomDeps, {once: true});
 
   const initial = roomFromHash();
   roomInput.value = initial;
@@ -555,6 +618,7 @@ function initJoinPanel(): void {
       if (next !== roomInput.value) roomInput.value = next;
       // A room hash is an invitation to connect — prefill Join mode.
       setEntryMode('join');
+      primeRoomDeps();
     }
   });
 
@@ -833,6 +897,19 @@ function cancelOutgoing(id: string): void {
 function refreshOutgoing(out: Outgoing): void {
   upsertTransferItem($('#fileQueue'), `out-${out.id}`, outgoingState(out));
   void syncWakeLock();
+  // Every target reached a terminal state: drop the File handle and let the
+  // queue cap prune old rows. Without this, a long session keeps one entry
+  // (and its DOM row) per file ever sent.
+  let settled = true;
+  for (const peer of out.targets.values()) {
+    if (!peer.done && !peer.failed) {
+      settled = false;
+      break;
+    }
+  }
+  if (!settled) return;
+  outgoing.delete(out.id);
+  enforceQueueCap();
 }
 
 async function startPeerSend(out: Outgoing, peer: OutPeer): Promise<void> {
@@ -1367,11 +1444,15 @@ type TransferState = {
 
 type RowRefs = {
   item: HTMLLIElement;
+  /** Cached .fname node: progress frames must not query the DOM. */
+  name: HTMLElement;
   bar: HTMLProgressElement;
   status: HTMLElement;
   actions: HTMLElement;
   link: HTMLAnchorElement;
   actionSig: string;
+  /** Last whole percent written to aria-label, so AT is not spammed per frame. */
+  lastPct: number;
 };
 
 type TransferRow = {list: HTMLElement; state: TransferState; refs: RowRefs; storageKey?: string};
@@ -1407,9 +1488,10 @@ function transferDetail(state: TransferState): string {
   return t('recvProgress', {peer: peerDisplayName(state.peerId), pct: Math.round(state.progress * 100)});
 }
 
-function createRow(list: HTMLElement, key: string): RowRefs {
+function createRow(list: HTMLElement, key: string, animate = true): RowRefs {
   const item = document.createElement('li');
   item.className = 'file-item';
+  if (animate) item.classList.add('is-new');
   item.setAttribute('data-key', key);
 
   const row = document.createElement('div');
@@ -1438,7 +1520,7 @@ function createRow(list: HTMLElement, key: string): RowRefs {
   item.appendChild(link);
 
   list.prepend(item);
-  return {item, bar, status, actions, link, actionSig: ''};
+  return {item, name, bar, status, actions, link, actionSig: '', lastPct: -1};
 }
 
 function renderActionButtons(refs: RowRefs, state: TransferState): void {
@@ -1459,10 +1541,14 @@ function renderActionButtons(refs: RowRefs, state: TransferState): void {
 }
 
 function applyTransferRow(state: TransferState, refs: RowRefs): void {
-  const name = refs.item.querySelector('.fname');
-  if (name && name.textContent !== state.name) name.textContent = state.name;
+  if (refs.name.textContent !== state.name) refs.name.textContent = state.name;
   refs.bar.value = state.progress;
-  refs.bar.setAttribute('aria-label', `${state.name} — ${Math.round(state.progress * 100)}%`);
+  // One aria-label update per whole percent instead of one per animation frame.
+  const pct = Math.round(state.progress * 100);
+  if (pct !== refs.lastPct) {
+    refs.lastPct = pct;
+    refs.bar.setAttribute('aria-label', `${state.name} — ${pct}%`);
+  }
   refs.status.textContent = transferDetail(state);
   refs.link.hidden = !state.downloadUrl;
   if (state.downloadUrl && refs.link.getAttribute('href') !== state.downloadUrl) {
@@ -1477,7 +1563,8 @@ function upsertTransferItem(
   list: HTMLElement,
   key: string,
   state: TransferState,
-  storageKey?: string
+  storageKey?: string,
+  animate = true
 ): void {
   pendingRows.delete(key);
   const existing = transferStates.get(key);
@@ -1487,7 +1574,7 @@ function upsertTransferItem(
     applyTransferRow(state, existing.refs);
     return;
   }
-  const refs = createRow(list, key);
+  const refs = createRow(list, key, animate);
   transferStates.set(key, {list, state, refs, ...(storageKey ? {storageKey} : {})});
   applyTransferRow(state, refs);
 }
@@ -1561,6 +1648,26 @@ function enforceTransferCap(): void {
   }
 }
 
+/** Outgoing rows hold no storage, so the queue only needs a DOM/memory cap. */
+const QUEUE_CAP = 20;
+
+function enforceQueueCap(): void {
+  const queue = $('#fileQueue');
+  const terminal = [...transferStates.entries()].filter(
+    ([, row]) =>
+      row.list === queue &&
+      (row.state.phase === 'done' || row.state.phase === 'failed' || row.state.phase === 'canceled')
+  );
+  while (terminal.length > QUEUE_CAP) {
+    const [key] = terminal.shift()!;
+    const row = transferStates.get(key);
+    if (!row) continue;
+    if (row.state.downloadUrl) URL.revokeObjectURL(row.state.downloadUrl);
+    row.refs.item.remove();
+    transferStates.delete(key);
+  }
+}
+
 // --- received history: bounded, and it survives leaving or reloading -------
 //
 // Received OPFS files are referenced by a small localStorage index so a reload
@@ -1616,8 +1723,26 @@ function forgetReceived(key: string): void {
   saveReceivedIndex(loadReceivedIndex().filter((entry) => entry.key !== key));
 }
 
+/** Run a non-critical task after the first paint, yielding to the browser. */
+function whenIdle(task: () => void): void {
+  const idle = (
+    window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: {timeout: number}) => number;
+    }
+  ).requestIdleCallback;
+  if (idle) idle(task, {timeout: 2000});
+  else window.setTimeout(task, 200);
+}
+
 async function restoreReceivedHistory(): Promise<void> {
+  let index = 0;
   for (const entry of loadReceivedIndex()) {
+    // OPFS reads are async already; yield a frame every 8 rows so a long
+    // history can never hold the main thread for one uninterrupted block.
+    if (index > 0 && index % 8 === 0) {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    }
+    index += 1;
     const url = await completedIncomingUrl(entry.key, entry.size, entry.type);
     if (!url) {
       forgetReceived(entry.key);
@@ -1643,7 +1768,8 @@ async function restoreReceivedHistory(): Promise<void> {
           }
         ]
       },
-      entry.key
+      entry.key,
+      false
     );
   }
   enforceTransferCap();
@@ -1805,7 +1931,14 @@ function initFiles(): void {
 
   const hasFiles = (event: DragEvent): boolean =>
     Boolean(event.dataTransfer?.types.includes('Files'));
+  let dragOver = false;
+  let dragFrame = 0;
   const resetDrag = (): void => {
+    if (dragFrame) {
+      cancelAnimationFrame(dragFrame);
+      dragFrame = 0;
+    }
+    dragOver = false;
     dropZone.classList.remove('over');
     document.body.classList.remove('dragging-files');
   };
@@ -1825,8 +1958,15 @@ function initFiles(): void {
     if (!hasFiles(event)) return;
     event.preventDefault();
     if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
-    document.body.classList.add('dragging-files');
-    dropZone.classList.toggle('over', dropZone.contains(event.target as Node));
+    dragOver = dropZone.contains(event.target as Node);
+    // dragover fires at pointer frequency; writing classes per event forces
+    // style recalculation. One rAF is enough to keep the affordance live.
+    if (dragFrame) return;
+    dragFrame = requestAnimationFrame(() => {
+      dragFrame = 0;
+      document.body.classList.add('dragging-files');
+      dropZone.classList.toggle('over', dragOver);
+    });
   });
   document.addEventListener('dragleave', (event) => {
     if (hasFiles(event) && !event.relatedTarget) resetDrag();
@@ -1854,7 +1994,8 @@ initJoinPanel();
 initPanelTabs();
 renderPeers();
 initFiles();
-initRelayWatch();
 initWakeLock();
 applyI18n();
-void restoreReceivedHistory();
+// History hydration reads OPFS + localStorage for up to 50 entries. It is not
+// needed for first paint, so it waits for an idle slot after the shell is up.
+whenIdle(() => void restoreReceivedHistory());

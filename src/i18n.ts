@@ -9,6 +9,9 @@ export type Lang = (typeof LANGS)[number];
 type Dict = Record<string, string>;
 
 const en: Dict = {
+  appH1: 'LocalTransfer — share files directly between browsers on your network',
+  settingsLabel: 'Settings',
+  panels: 'Panels',
   docTitle: 'LocalTransfer — P2P file sharing for your network',
   metaDesc: 'LocalTransfer — share files peer-to-peer over your local network. No uploads, no server storage.',
   themeLabel: 'Cycle theme: auto, light, dark',
@@ -61,6 +64,8 @@ const en: Dict = {
   needRoom: 'Pick a room code first.',
   joinedRoom: 'Joined room “{room}”. Copy the invite link above or use the QR.',
   leftRoom: 'Left the room.',
+  confirmLeave: 'Leave the room? Active transfers will be canceled.',
+  joinFail: 'Could not join the room. Check your connection and try again.',
   inviteCopied: 'Invite link copied — share it with this network.',
   clipboardFail: 'Could not access the clipboard.',
   joinFirst: 'Join a room before sending files.',
@@ -98,6 +103,7 @@ const en: Dict = {
   fileSaved: 'Saved to disk · {size}',
   storedFile: 'Stored in this browser · {size}',
   deleteFile: 'Delete',
+  confirmDelete: 'Delete “{name}” permanently?',
   largeHint: 'Large files stream to disk in slices — keep both tabs open until the transfer finishes.',
   insecureHint: 'Large-file receiving needs HTTPS on the LAN. Run “npm run lan” and accept the certificate — until then files over 256 MB are refused.',
   skipLink: 'Skip to main content',
@@ -105,6 +111,9 @@ const en: Dict = {
 };
 
 const es: Dict = {
+  appH1: 'LocalTransfer — comparte archivos directamente entre navegadores de tu red',
+  settingsLabel: 'Ajustes',
+  panels: 'Paneles',
   docTitle: 'LocalTransfer — comparte archivos P2P en tu red',
   metaDesc: 'LocalTransfer — comparte archivos peer-to-peer en tu red local. Sin subidas ni almacenamiento en servidores.',
   themeLabel: 'Cambiar tema: auto, claro, oscuro',
@@ -156,6 +165,8 @@ const es: Dict = {
   needRoom: 'Elige primero un código de sala.',
   joinedRoom: 'Te uniste a la sala “{room}”. Copia el enlace de arriba o usa el QR.',
   leftRoom: 'Saliste de la sala.',
+  confirmLeave: '¿Salir de la sala? Las transferencias activas se cancelarán.',
+  joinFail: 'No se pudo unir a la sala. Revisa tu conexión e inténtalo de nuevo.',
   inviteCopied: 'Enlace de invitación copiado — compártelo en esta red.',
   clipboardFail: 'No se pudo acceder al portapapeles.',
   joinFirst: 'Únete a una sala antes de enviar archivos.',
@@ -193,6 +204,7 @@ const es: Dict = {
   fileSaved: 'Guardado en disco · {size}',
   storedFile: 'Guardado en este navegador · {size}',
   deleteFile: 'Eliminar',
+  confirmDelete: '¿Eliminar “{name}” definitivamente?',
   largeHint: 'Los archivos grandes se escriben en disco por partes — mantén ambas pestañas abiertas hasta que termine.',
   insecureHint: 'Recibir archivos grandes necesita HTTPS en la LAN. Ejecuta “npm run lan” y acepta el certificado — hasta entonces se rechazan los archivos de más de 256 MB.',
   skipLink: 'Saltar al contenido principal',

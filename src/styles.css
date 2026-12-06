@@ -220,7 +220,7 @@ body {
 .btn.lang-btn {
   border: 0;
   border-radius: 6px;
-  min-height: 36px;
+  min-height: 44px;
   min-width: 44px;
   padding: 0.3rem 0.65rem;
   font-size: 0.8rem;
@@ -292,7 +292,11 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
+  /* Center only when there is room. Plain center alignment makes an
+   * overflowing form unreachable at the top (short landscape phones,
+   * 200% text zoom); safe center falls back to start alignment instead. */
   justify-content: center;
+  justify-content: safe center;
   gap: 1rem;
   min-height: 0;
   padding: 0.5rem 0;
@@ -409,7 +413,8 @@ body {
   font-size: 0.88rem;
 }
 
-.field > span {
+.field > span,
+.field > label {
   font-weight: 600;
 }
 
@@ -444,9 +449,15 @@ select {
   transition: border-color 160ms var(--ease-out), background-color 160ms ease, box-shadow 160ms var(--ease-out);
 }
 
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
 input[type="text"]:focus-visible,
 select:focus-visible,
 button:focus-visible,
+a:focus-visible,
 summary:focus-visible,
 .dropzone:focus-visible,
 [tabindex="0"]:focus-visible {
@@ -493,6 +504,12 @@ summary:focus-visible,
 .btn:active {
   transform: scale(0.97);
   transition-duration: 100ms;
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
 }
 
 .btn-primary {
@@ -667,8 +684,8 @@ body[data-panel="files"] #peersCard {
 }
 
 .room-actions #qrCanvas {
-  width: 56px;
-  height: 56px;
+  width: 96px;
+  height: 96px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: #fff;

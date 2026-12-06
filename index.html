@@ -15,7 +15,6 @@
   </head>
   <body data-panel="peers">
     <a class="skip-link" href="#main">Skip to main content</a>
-    <h1 class="sr-only">LocalTransfer — share files directly between browsers on your network</h1>
 
     <header class="topbar">
       <div class="brand">
@@ -28,7 +27,7 @@
         <span class="brand-name">LocalTransfer</span>
         <span id="roomBadge" class="room-badge hidden"></span>
       </div>
-      <nav class="topbar-actions" aria-label="Settings">
+      <nav id="topbarNav" class="topbar-actions" aria-label="Settings">
         <div class="lang-switch" role="group" aria-label="Language">
           <button id="langEn" class="btn btn-ghost lang-btn" type="button" aria-pressed="true">EN</button>
           <button id="langEs" class="btn btn-ghost lang-btn" type="button" aria-pressed="false">ES</button>
@@ -42,6 +41,7 @@
     </header>
 
     <main id="main" class="layout" tabindex="-1">
+      <h1 id="appH1" class="sr-only">LocalTransfer — share files directly between browsers on your network</h1>
       <section id="entryPanel" class="entry" aria-labelledby="entryTitle">
         <form id="entryForm" class="card entry-card">
           <h2 id="entryTitle">Create or join a room</h2>
@@ -61,11 +61,11 @@
             <span id="nickLabel">Nickname</span>
             <input id="nickInput" name="nickname" type="text" maxlength="24" placeholder="e.g. ana-laptop" autocomplete="nickname" />
           </label>
-          <label class="field" for="roomInput">
-            <span id="roomLabel">Room name (optional)</span>
-            <input id="roomInput" name="room" type="text" maxlength="32" placeholder="e.g. living-room" autocomplete="off" spellcheck="false" autocapitalize="none" />
+          <div class="field">
+            <label id="roomLabel" for="roomInput">Room name (optional)</label>
+            <input id="roomInput" name="room" type="text" maxlength="32" placeholder="e.g. living-room" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="roomHelp" />
             <span id="roomHelp" class="field-help muted small">Leave empty to get a random code.</span>
-          </label>
+          </div>
           <div class="btn-row">
             <button id="entrySubmit" class="btn btn-primary" type="submit">Create room</button>
           </div>
@@ -91,14 +91,14 @@
         </div>
 
         <div class="grid">
-          <section id="peersCard" class="card" role="tabpanel" aria-labelledby="peersTitle" tabindex="0">
+          <section id="peersCard" class="card" role="tabpanel" aria-labelledby="peersTitle">
             <h2 id="peersTitle"><span id="peersLabel">Peers</span> <span id="peerCount" class="count" aria-live="polite">0</span></h2>
-            <ul id="peerList" class="peer-list">
+            <ul id="peerList" class="peer-list" tabindex="0" aria-label="Peers">
               <li id="peerEmpty" class="muted">Not in a room yet.</li>
             </ul>
           </section>
 
-          <section id="filesCard" class="card" role="tabpanel" aria-labelledby="filesTitle" tabindex="0" hidden>
+          <section id="filesCard" class="card" role="tabpanel" aria-labelledby="filesTitle" hidden>
             <h2 id="filesTitle">Files</h2>
             <div id="dropZone" class="dropzone" tabindex="0" role="button" aria-label="Choose files or drag and drop them here" aria-describedby="dropNote">
               <svg class="drop-icon" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
@@ -117,10 +117,10 @@
               </select>
             </label>
             <div class="file-scroll">
-              <ul id="fileQueue" class="file-queue" aria-live="polite"></ul>
+              <ul id="fileQueue" class="file-queue" tabindex="0" aria-label="Files"></ul>
               <p id="queueEmpty" class="muted small list-empty">Files you send will appear here.</p>
               <h3 id="receivedTitle">Received</h3>
-              <ul id="fileHistory" class="file-queue" aria-live="polite"></ul>
+              <ul id="fileHistory" class="file-queue" tabindex="0" aria-label="Received"></ul>
               <p id="historyEmpty" class="muted small list-empty">No files yet — they'll appear here.</p>
             </div>
           </section>
@@ -129,6 +129,7 @@
     </main>
 
     <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+    <p id="transferAnnounce" class="sr-only" role="status" aria-live="polite"></p>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

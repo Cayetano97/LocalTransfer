@@ -48,16 +48,36 @@ export function $(selector: string): HTMLElement {
 }
 
 let lastToast = '';
+let lastAnnounce = '';
+
+/** Polite status channel for transfer phase changes (never progress ticks). */
+function announce(message: string): void {
+  const el = $('#transferAnnounce');
+  el.textContent = message === lastAnnounce ? `${message}\u00a0` : message;
+  lastAnnounce = message;
+}
 
 export function toast(message: string): void {
   const box = $('#toasts');
   const el = document.createElement('div');
   el.className = 'toast';
   // A trailing no-break space makes repeated messages distinct to screen readers.
-  el.textContent = message === lastToast ? `${message} ` : message;
+  el.textContent = message === lastToast ? `${message}\u00a0` : message;
   lastToast = message;
   box.appendChild(el);
-  window.setTimeout(() => el.remove(), 3600);
+  // Long messages get longer, and hovering holds the toast so it can be read.
+  let timer = window.setTimeout(
+    () => el.remove(),
+    Math.min(8000, Math.max(3600, message.length * 45))
+  );
+  // Pause on hover only where a pointer can actually leave again.
+  if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    el.addEventListener('pointerenter', () => window.clearTimeout(timer));
+    el.addEventListener('pointerleave', () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => el.remove(), 2000);
+    });
+  }
 }
 
 export function formatBytes(bytes: number): string {
@@ -409,12 +429,34 @@ function setJoinedUI(joined: boolean): void {
   ($('#inviteLink') as HTMLInputElement).value = joined ? inviteLink(currentRoom) : '';
 }
 
+let joining = false;
+
 export async function joinRoomByCode(code: string): Promise<void> {
   const roomCode = code.trim().slice(0, 32);
   if (!roomCode) {
     toast(t('needRoom'));
     return;
   }
+  if (joining) return;
+  joining = true;
+  const submit = $('#entrySubmit') as HTMLButtonElement;
+  submit.disabled = true;
+  try {
+    await joinRoomNow(roomCode);
+  } catch {
+    // A failed join must never leave the workspace half-open.
+    await leaveRoom(true).catch(() => {});
+    currentRoom = '';
+    setJoinedUI(false);
+    renderPeers();
+    toast(t('joinFail'));
+  } finally {
+    joining = false;
+    submit.disabled = false;
+  }
+}
+
+async function joinRoomNow(roomCode: string): Promise<void> {
   await leaveRoom(true);
 
   currentRoom = roomCode;
@@ -574,7 +616,10 @@ function initJoinPanel(): void {
     }
   });
 
-  $('#leaveBtn').addEventListener('click', () => void leaveRoom());
+  $('#leaveBtn').addEventListener('click', () => {
+    if (hasActiveTransfers() && !window.confirm(t('confirmLeave'))) return;
+    void leaveRoom();
+  });
 
   // One click selects the whole URL so it can be copied without dragging.
   const inviteField = $('#inviteLink') as HTMLInputElement;
@@ -634,6 +679,8 @@ function initJoinPanel(): void {
 
 function applyI18n(): void {
   document.title = t('docTitle');
+  $('#appH1').textContent = t('appH1');
+  $('#topbarNav').setAttribute('aria-label', t('settingsLabel'));
   const meta = document.querySelector('meta[name="description"]');
   if (meta) meta.setAttribute('content', t('metaDesc'));
 
@@ -669,7 +716,10 @@ function applyI18n(): void {
   const foot = document.querySelector('.foot span');
   if (foot) foot.textContent = t('footNote');
   const panelTabs = document.querySelector('.panel-tabs');
-  if (panelTabs) panelTabs.setAttribute('aria-label', t('files') + ' / ' + t('peers'));
+  if (panelTabs) panelTabs.setAttribute('aria-label', t('panels'));
+  $('#peerList').setAttribute('aria-label', t('peers'));
+  $('#fileQueue').setAttribute('aria-label', t('files'));
+  $('#fileHistory').setAttribute('aria-label', t('received'));
   $('#themeToggle').setAttribute('aria-label', t('themeLabel'));
   $('#roomBadge').title = t('roomBadgeTitle');
   ($('.lang-switch') as HTMLElement | null)?.setAttribute('aria-label', t('langLabel'));
@@ -1453,6 +1503,8 @@ type RowRefs = {
   actionSig: string;
   /** Last whole percent written to aria-label, so AT is not spammed per frame. */
   lastPct: number;
+  /** Last announced phase: only transitions reach the live region. */
+  lastPhase: TransferPhase | null;
 };
 
 type TransferRow = {list: HTMLElement; state: TransferState; refs: RowRefs; storageKey?: string};
@@ -1467,6 +1519,16 @@ const HISTORY_CAP = 50;
 
 function targetLabel(peerId: string): string {
   return peerId === '*' ? t('everyone') : peerDisplayName(peerId);
+}
+
+function announceTransferState(state: TransferState): void {
+  if (state.phase === 'pending') {
+    announce(t('recvPending', {size: formatBytes(state.size)}));
+  } else if (state.phase === 'failed' || state.phase === 'canceled') {
+    announce(`${state.name}: ${transferDetail(state)}`);
+  } else if (state.phase === 'done' && state.direction === 'out') {
+    announce(transferDetail(state));
+  }
 }
 
 function transferDetail(state: TransferState): string {
@@ -1520,12 +1582,13 @@ function createRow(list: HTMLElement, key: string, animate = true): RowRefs {
   item.appendChild(link);
 
   list.prepend(item);
-  return {item, name, bar, status, actions, link, actionSig: '', lastPct: -1};
+  return {item, name, bar, status, actions, link, actionSig: '', lastPct: -1, lastPhase: null};
 }
 
 function renderActionButtons(refs: RowRefs, state: TransferState): void {
   const actions = state.actions ?? [];
-  const signature = actions.map((action) => `${action.id}:${action.labelKey}`).join('|');
+  // Language is part of the signature: labels must re-render on a locale switch.
+  const signature = `${getLang()}|` + actions.map((action) => `${action.id}:${action.labelKey}`).join('|');
   if (signature === refs.actionSig) return;
   refs.actionSig = signature;
   refs.actions.textContent = '';
@@ -1534,7 +1597,11 @@ function renderActionButtons(refs: RowRefs, state: TransferState): void {
     button.type = 'button';
     button.className = action.primary ? 'btn btn-primary' : 'btn btn-ghost';
     button.textContent = t(action.labelKey, action.vars);
-    button.addEventListener('click', action.onClick);
+    button.addEventListener('click', () => {
+      // Deleting a stored file is irreversible: confirm before evicting it.
+      if (action.id === 'delete' && !window.confirm(t('confirmDelete', {name: state.name}))) return;
+      action.onClick();
+    });
     refs.actions.appendChild(button);
   }
   refs.actions.hidden = actions.length === 0;
@@ -1551,10 +1618,19 @@ function applyTransferRow(state: TransferState, refs: RowRefs): void {
   }
   refs.status.textContent = transferDetail(state);
   refs.link.hidden = !state.downloadUrl;
-  if (state.downloadUrl && refs.link.getAttribute('href') !== state.downloadUrl) {
-    refs.link.href = state.downloadUrl;
-    refs.link.download = state.name;
+  if (state.downloadUrl) {
+    if (refs.link.getAttribute('href') !== state.downloadUrl) {
+      refs.link.href = state.downloadUrl;
+      refs.link.download = state.name;
+    }
+    // Always refresh: the label must follow a language switch too.
     refs.link.textContent = t('download');
+  }
+  // Announce phase changes only: progress ticks are visual, not spoken.
+  if (refs.lastPhase !== state.phase) {
+    const isFirst = refs.lastPhase === null;
+    refs.lastPhase = state.phase;
+    if (!isFirst || state.phase === 'pending') announceTransferState(state);
   }
   renderActionButtons(refs, state);
 }
@@ -1995,6 +2071,12 @@ initPanelTabs();
 renderPeers();
 initFiles();
 initWakeLock();
+// Leaving with bytes in flight loses the transfer: ask before unloading.
+window.addEventListener('beforeunload', (event) => {
+  if (!hasActiveTransfers()) return;
+  event.preventDefault();
+  event.returnValue = '';
+});
 applyI18n();
 // History hydration reads OPFS + localStorage for up to 50 entries. It is not
 // needed for first paint, so it waits for an idle slot after the shell is up.

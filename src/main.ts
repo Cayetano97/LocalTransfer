@@ -332,7 +332,6 @@ function renderPeersNow(): void {
     empty.className = 'muted';
     empty.textContent = t('notInRoom');
     list.appendChild(empty);
-    syncTargetSelect();
     return;
   }
 
@@ -389,34 +388,6 @@ function renderPeersNow(): void {
     waiting.textContent = lastRelayHealth === 'down' ? t('connProblem') : t('nobodyHere');
     list.appendChild(waiting);
   }
-
-  syncTargetSelect();
-}
-
-let targetSelectSig = '';
-
-function syncTargetSelect(): void {
-  const select = $('#targetSelect') as HTMLSelectElement;
-  // Rebuild only when the option set actually changed (peer joined/left or
-  // renamed). Every renderPeers() used to recreate the whole <select>.
-  // Language is part of the signature: peer set unchanged still needs new copy.
-  const sig =
-    getLang() + '\u0002' + [...peerNames].map(([peerId, name]) => `${peerId}\u0000${name}`).join('\u0001');
-  if (sig === targetSelectSig) return;
-  targetSelectSig = sig;
-  const previous = select.value;
-  select.innerHTML = '';
-  const everyone = document.createElement('option');
-  everyone.value = '*';
-  everyone.textContent = t('everyone');
-  select.appendChild(everyone);
-  for (const [peerId, name] of peerNames) {
-    const option = document.createElement('option');
-    option.value = peerId;
-    option.textContent = name;
-    select.appendChild(option);
-  }
-  select.value = [...select.options].some((o) => o.value === previous) ? previous : '*';
 }
 
 function setJoinedUI(joined: boolean): void {
@@ -705,7 +676,6 @@ function applyI18n(): void {
   $('#dropZone').setAttribute('aria-label', t('dropHint'));
   $('#dropNote').textContent = t('dropNote');
   $('#fileHint').textContent = window.isSecureContext ? t('largeHint') : t('insecureHint');
-  $('#sendToLabel').textContent = t('sendTo');
   $('#receivedTitle').textContent = t('received');
   $('#historyEmpty').textContent = t('historyEmpty');
   $('#queueEmpty').textContent = t('queueEmpty');
@@ -993,8 +963,8 @@ async function startPeerSend(out: Outgoing, peer: OutPeer): Promise<void> {
 
 async function startOutgoing(file: File): Promise<void> {
   if (!fileCtl) return;
-  const targetValue = ($('#targetSelect') as HTMLSelectElement).value;
-  const targetIds = targetValue === '*' ? [...peerNames.keys()] : [targetValue];
+  // Room-wide only: every connected peer receives the file.
+  const targetIds = [...peerNames.keys()];
   if (targetIds.length === 0) {
     toast(t('nobodyHere'));
     return;
@@ -1499,6 +1469,8 @@ type RowRefs = {
   bar: HTMLProgressElement;
   status: HTMLElement;
   actions: HTMLElement;
+  /** Shared row for the download link and the action buttons. */
+  footer: HTMLElement;
   link: HTMLAnchorElement;
   actionSig: string;
   /** Last whole percent written to aria-label, so AT is not spammed per frame. */
@@ -1572,17 +1544,24 @@ function createRow(list: HTMLElement, key: string, animate = true): RowRefs {
   status.className = 'status';
   item.appendChild(status);
 
+  // One footer row groups the row's controls: primary download first, then
+  // the secondary/destructive actions. Stacking them cost a full extra 44px.
+  const footer = document.createElement('div');
+  footer.className = 'file-footer';
+
+  const link = document.createElement('a');
+  link.className = 'btn btn-primary';
+  link.hidden = true;
+
   const actions = document.createElement('div');
   actions.className = 'actions';
   actions.hidden = true;
-  item.appendChild(actions);
 
-  const link = document.createElement('a');
-  link.hidden = true;
-  item.appendChild(link);
+  footer.append(link, actions);
+  item.appendChild(footer);
 
   list.prepend(item);
-  return {item, name, bar, status, actions, link, actionSig: '', lastPct: -1, lastPhase: null};
+  return {item, name, bar, status, actions, footer, link, actionSig: '', lastPct: -1, lastPhase: null};
 }
 
 function renderActionButtons(refs: RowRefs, state: TransferState): void {
@@ -1595,8 +1574,15 @@ function renderActionButtons(refs: RowRefs, state: TransferState): void {
   for (const action of actions) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = action.primary ? 'btn btn-primary' : 'btn btn-ghost';
+    button.className = action.primary
+      ? 'btn btn-primary'
+      : action.id === 'delete'
+        ? 'btn btn-danger'
+        : 'btn btn-ghost';
     button.textContent = t(action.labelKey, action.vars);
+    // Same visible label repeats on every row: name the file in the
+    // accessible name so screen readers can tell the rows apart.
+    if (action.id === 'delete') button.setAttribute('aria-label', t('deleteNamed', {name: state.name}));
     button.addEventListener('click', () => {
       // Deleting a stored file is irreversible: confirm before evicting it.
       if (action.id === 'delete' && !window.confirm(t('confirmDelete', {name: state.name}))) return;
@@ -1625,6 +1611,7 @@ function applyTransferRow(state: TransferState, refs: RowRefs): void {
     }
     // Always refresh: the label must follow a language switch too.
     refs.link.textContent = t('download');
+    refs.link.setAttribute('aria-label', t('downloadNamed', {name: state.name}));
   }
   // Announce phase changes only: progress ticks are visual, not spoken.
   if (refs.lastPhase !== state.phase) {
@@ -1633,6 +1620,8 @@ function applyTransferRow(state: TransferState, refs: RowRefs): void {
     if (!isFirst || state.phase === 'pending') announceTransferState(state);
   }
   renderActionButtons(refs, state);
+  // The footer itself must collapse when it has nothing left to show.
+  refs.footer.hidden = refs.actions.hidden && refs.link.hidden;
 }
 
 function upsertTransferItem(

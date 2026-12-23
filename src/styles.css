@@ -475,6 +475,11 @@ summary:focus-visible,
 }
 
 .btn {
+  /* Buttons and button-styled links must lay out their label identically:
+   * <button> centers its text natively, an <a class="btn"> did not. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font: inherit;
   font-size: 0.92rem;
   font-weight: 600;
@@ -548,6 +553,19 @@ summary:focus-visible,
 .btn-ghost:hover {
   background: var(--surface-2);
   border-color: transparent;
+}
+
+/* Destructive action: keeps the standard outlined button shape (visible
+ * boundary on touch, where hover cannot reveal it) with danger text. */
+.btn-danger {
+  color: var(--danger-text);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-danger:hover {
+    background: var(--danger-bg);
+    border-color: var(--danger-border);
+  }
 }
 
 .grid {
@@ -984,38 +1002,39 @@ body.dragging-files .dropzone {
   color: var(--muted);
 }
 
+/* Row controls share one footer line: primary download first, destructive
+ * action last. Both keep a 44px target with 8px between them, so the row
+ * stays operable on touch without stacking two full-height rows. */
+.file-item .file-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .file-item .actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
 }
 
-.file-item .actions .btn {
+/* A hidden footer, actions row or download link must not keep its box: the
+ * display rules above would otherwise win over the UA [hidden] style and
+ * leave an empty 44px anchor inside every transfer card. */
+.file-item .file-footer[hidden],
+.file-item .actions[hidden],
+.file-item a[hidden] {
+  display: none;
+}
+
+.file-item .file-footer .btn {
   padding: 0.35rem 0.75rem;
   font-size: 0.8rem;
   min-height: 44px;
 }
 
-.file-item a {
-  color: var(--primary);
-  font-weight: 600;
-  text-underline-offset: 3px;
-  align-self: flex-start;
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  border-radius: var(--radius-sm);
-  transition: color 160ms ease, transform 160ms var(--ease-out);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .file-item a:hover {
-    color: var(--primary-hover);
-  }
-}
-
-.file-item a:active {
-  transform: scale(0.97);
+.file-item .file-footer a.btn {
+  text-decoration: none;
 }
 
 .foot {

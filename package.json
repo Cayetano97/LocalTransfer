@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "description": "LocalTransfer — LAN peer-to-peer file sharing with WebRTC (Vite + TypeScript + Trystero).",
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

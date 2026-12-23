@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white" alt="Vite" />
   <img src="https://img.shields.io/badge/TypeScript-7.0-3178C6?logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/platform-Web-888888" alt="Web" />
-  <img src="https://img.shields.io/badge/license-MIT-yellow.svg" alt="License" />
+  <img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" alt="License" />
 </p>
 
 ---
@@ -50,4 +50,4 @@ Vite + TypeScript (strict) + vanilla DOM. [`trystero`](https://github.com/dmotz/
 
 ## License
 
-MIT — © 2026 [Cayetano97](https://github.com/Cayetano97).
+GPL-3.0-only — © 2026 [Cayetano97](https://github.com/Cayetano97).
